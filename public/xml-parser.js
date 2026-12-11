@@ -120,10 +120,14 @@
         flowDirection,
       };
 
-      // В агрегаторському XML часові ряди належать конкретній одиниці
-      // агрегації, яку визначаємо за парою Resource + Domain.
+      // Завжди зберігаємо серію у старому форматі.
+      // Це забезпечує сумісність із клієнтським імпортом.
+      series[seriesKey] = parsedSeries;
+
+      // Додатково групуємо серії для агрегатора.
       if (registeredResource && connectingDomain) {
         const unitKey = `${registeredResource.trim()}|${connectingDomain.trim()}`;
+
         if (!aggregationUnits.has(unitKey)) {
           aggregationUnits.set(unitKey, {
             registeredResource: registeredResource.trim(),
@@ -135,10 +139,8 @@
             series: {},
           });
         }
+
         aggregationUnits.get(unitKey).series[seriesKey] = parsedSeries;
-      } else {
-        // Сумісність зі старими XML звичайних установок.
-        series[seriesKey] = parsedSeries;
       }
     }
 
