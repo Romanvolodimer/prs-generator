@@ -19,6 +19,42 @@ const receiverCodingSchemeInput = document.getElementById(
 const receiverRoleInput = document.getElementById("receiverRole");
 
 const seriesContainer = document.getElementById("seriesContainer");
+const aggregatorContainer = document.getElementById("aggregatorContainer");
+const clientBusinessTypesTitle = document.getElementById(
+  "clientBusinessTypesTitle",
+);
+const aggregationUnitsContainer = document.getElementById(
+  "aggregationUnitsContainer",
+);
+const aggregatorBusinessTypesContainer = document.getElementById(
+  "aggregatorBusinessTypes",
+);
+
+const saveAggregatorBusinessTypesBtn = document.getElementById(
+  "saveAggregatorBusinessTypesBtn",
+);
+const addAggregationUnitBtn = document.getElementById("addAggregationUnitBtn");
+const aggregationUnitEditor = document.getElementById("aggregationUnitEditor");
+const unitNameInput = document.getElementById("unitName");
+const unitRegionInput = document.getElementById("unitRegion");
+const unitRegisteredResourceInput = document.getElementById(
+  "unitRegisteredResource",
+);
+const unitConnectingDomainInput = document.getElementById(
+  "unitConnectingDomain",
+);
+const unitSeriesContainer = document.getElementById("unitSeriesContainer");
+const saveAggregationUnitBtn = document.getElementById(
+  "saveAggregationUnitBtn",
+);
+const cancelAggregationUnitBtn = document.getElementById(
+  "cancelAggregationUnitBtn",
+);
+
+let currentAggregationUnitId = null;
+// Дані імпортованого XML тримаємо в пам'яті до ручного збереження одиниць.
+let importedAggregatorSeries = {};
+
 const saveBtn = document.getElementById("saveBtn");
 const previewBtn = document.getElementById("previewBtn");
 
@@ -60,12 +96,34 @@ async function loadInstallations() {
   installations.forEach((inst) => {
     const option = document.createElement("option");
     option.value = inst.installationId;
-    option.textContent = inst.name;
+    const typeLabel =
+      inst.installationType === "aggregator" ? "АГРЕГАТОР" : "КЛІЄНТ";
+
+    option.textContent = `[${typeLabel}] ${inst.name}`;
     installationSelect.appendChild(option);
   });
 }
 
 addInstallationBtn.onclick = async () => {
+  const typeChoice = prompt(
+    "Оберіть тип установки:\n\n1 — КЛІЄНТ\n2 — АГРЕГАТОР",
+    "1",
+  );
+
+  if (typeChoice === null) return;
+
+  const installationType =
+    typeChoice.trim() === "1"
+      ? "client"
+      : typeChoice.trim() === "2"
+        ? "aggregator"
+        : null;
+
+  if (!installationType) {
+    alert("Оберіть 1 або 2");
+    return;
+  }
+
   const name = prompt("Введіть назву установки:");
   if (!name) return;
 
@@ -81,11 +139,14 @@ addInstallationBtn.onclick = async () => {
       name,
       mRID,
       registeredResource,
+      installationType,
     }),
   });
 
   await loadInstallations();
+
   installationSelect.value = inst.installationId;
+
   await loadInstallation(inst.installationId);
 };
 
@@ -99,6 +160,15 @@ installationSelect.onchange = async () => {
 
 async function loadInstallation(id) {
   currentInstallation = await api(`/api/installations/${id}`);
+  const isAggregator = currentInstallation.installationType === "aggregator";
+
+  aggregatorContainer.classList.toggle("hidden", !isAggregator);
+  clientBusinessTypesTitle.classList.toggle("hidden", isAggregator);
+  seriesContainer.classList.toggle("hidden", isAggregator);
+  if (isAggregator) {
+    await loadAggregatorBusinessTypes(id);
+    await loadAggregationUnits(id);
+  }
 
   if (!currentInstallation.documentDate) {
     // сьогоднішня дата за замовчуванням
@@ -123,6 +193,272 @@ async function loadInstallation(id) {
   renderSeries(currentInstallation.series || {});
   formContainer.classList.remove("hidden");
 }
+
+async function loadAggregatorBusinessTypes(id) {
+  const selected = await api(`/api/installations/${id}/business-types`);
+
+  const types = {
+    A01: "Плановий відпуск",
+    A04: "Споживання",
+    A60: "Тех мін",
+    A61: "Тех макс",
+    A96: "АРВЧ",
+  };
+
+  aggregatorBusinessTypesContainer.innerHTML = "";
+
+  Object.entries(types).forEach(([code, label]) => {
+    const item = selected.find((x) => x.businessType === code);
+
+    const row = document.createElement("label");
+    row.className = "box";
+
+    row.innerHTML = `
+      <input type="checkbox"
+        data-business-type="${code}"
+        ${item?.enabled ? "checked" : ""}>
+      ${code} — ${label}
+    `;
+
+    aggregatorBusinessTypesContainer.appendChild(row);
+  });
+}
+
+async function loadAggregationUnits(id) {
+  const units = await api(`/api/installations/${id}/aggregation-units`);
+
+  aggregationUnitsContainer.innerHTML = "";
+
+  if (!units.length) {
+    aggregationUnitsContainer.textContent = "Установок поки немає";
+    return;
+  }
+
+  units.forEach((unit) => {
+    const item = document.createElement("div");
+    item.className = "box";
+
+    item.innerHTML = `
+  <strong>${unit.name}</strong>
+  <div>Регіон: ${unit.region}</div>
+  <div>Resource: ${unit.registeredResource}</div>
+  <div>Domain: ${unit.connectingDomain}</div>
+  <button class="edit-unit-btn">Редагувати</button>
+`;
+
+    item.querySelector(".edit-unit-btn").onclick = () => {
+      openAggregationUnit(unit.id);
+    };
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.textContent = "Видалити";
+
+    deleteBtn.onclick = async () => {
+      if (!confirm(`Видалити установку "${unit.name}"?`)) return;
+
+      await api(
+        `/api/installations/${currentInstallation.installationId}/aggregation-units/${unit.id}`,
+        { method: "DELETE" },
+      );
+
+      aggregationUnitEditor.classList.add("hidden");
+      currentAggregationUnitId = null;
+
+      await loadAggregationUnits(currentInstallation.installationId);
+    };
+
+    item.appendChild(deleteBtn);
+
+    aggregationUnitsContainer.appendChild(item);
+  });
+}
+
+async function openAggregationUnit(unitId) {
+  const unit = await api(
+    `/api/installations/${currentInstallation.installationId}/aggregation-units/${unitId}`,
+  );
+
+  currentAggregationUnitId = unit.id;
+
+  const importedSeries = importedAggregatorSeries[String(unit.id)];
+  const unitSeries = importedSeries
+    ? { ...(unit.series || {}), ...importedSeries }
+    : unit.series || {};
+
+  unitNameInput.value = unit.name;
+  unitRegionInput.value = unit.region;
+  unitRegisteredResourceInput.value = unit.registeredResource;
+  unitConnectingDomainInput.value = unit.connectingDomain;
+
+  renderAggregationUnitSeries(unitSeries);
+
+  aggregationUnitEditor.classList.remove("hidden");
+}
+
+function renderAggregationUnitSeries(seriesData) {
+  unitSeriesContainer.innerHTML = "";
+
+  const enabledTypes = [
+    ...aggregatorBusinessTypesContainer.querySelectorAll(
+      "input[data-business-type]:checked",
+    ),
+  ].map((input) => input.dataset.businessType);
+
+  const codes = enabledTypes.flatMap((type) =>
+    type === "A61" ? ["A61_A01", "A61_A02"] : [type],
+  );
+
+  codes.forEach((code) => {
+    const label = BUSINESS_TYPES[code] || code;
+
+    const series = seriesData[code] || {
+      enabled: false,
+      hours: [],
+      businessType: code.startsWith("A61_") ? "A61" : code,
+      flowDirection: code === "A61_A02" ? "A02" : "A01",
+    };
+
+    const box = document.createElement("div");
+    box.className = "box";
+
+    box.innerHTML = `
+      <label>
+        <input type="checkbox" data-code="${code}"
+          ${series.enabled ? "checked" : ""}>
+        ${code} — ${label}
+      </label>
+      <div class="hours ${series.enabled ? "" : "hidden"}">
+        ${Array.from(
+          { length: 24 },
+          (_, i) => `
+          <div class="hour">
+            <span class="hour-label">${i + 1}</span>
+            <input type="number" step="0.01"
+              value="${series.hours[i] ?? ""}">
+          </div>
+        `,
+        ).join("")}
+      </div>
+    `;
+
+    const checkbox = box.querySelector('input[type="checkbox"]');
+    const hours = box.querySelector(".hours");
+
+    checkbox.onchange = () => {
+      hours.classList.toggle("hidden", !checkbox.checked);
+    };
+
+    unitSeriesContainer.appendChild(box);
+  });
+}
+
+saveAggregationUnitBtn.onclick = async () => {
+  if (!currentAggregationUnitId || !currentInstallation) return;
+
+  const series = {};
+
+  unitSeriesContainer.querySelectorAll(".box").forEach((box) => {
+    const checkbox = box.querySelector('input[type="checkbox"]');
+    if (!checkbox.checked) return;
+
+    const code = checkbox.dataset.code;
+    const hours = [...box.querySelectorAll(".hours input")].map((input) =>
+      Number(input.value || 0),
+    );
+
+    series[code] = {
+      enabled: true,
+      hours,
+      businessType: code.startsWith("A61_") ? "A61" : code,
+      flowDirection: code === "A61_A02" ? "A02" : "A01",
+    };
+  });
+
+  await api(
+    `/api/installations/${currentInstallation.installationId}/aggregation-units/${currentAggregationUnitId}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: unitNameInput.value,
+        region: unitRegionInput.value,
+        registeredResource: unitRegisteredResourceInput.value,
+        connectingDomain: unitConnectingDomainInput.value,
+        codingScheme: "A01",
+        series,
+      }),
+    },
+  );
+
+  aggregationUnitEditor.classList.add("hidden");
+  await loadAggregationUnits(currentInstallation.installationId);
+
+  alert("Установку збережено");
+};
+
+cancelAggregationUnitBtn.onclick = () => {
+  aggregationUnitEditor.classList.add("hidden");
+  currentAggregationUnitId = null;
+};
+
+addAggregationUnitBtn.onclick = async () => {
+  if (!currentInstallation) return;
+
+  const name = prompt("Назва установки:");
+  if (!name) return;
+
+  const region = prompt("Область:");
+  if (!region) return;
+
+  const registeredResource = prompt("registeredResource.mRID:");
+  if (!registeredResource) return;
+
+  const connectingDomain = prompt("connectingDomain.mRID:");
+  if (!connectingDomain) return;
+
+  try {
+    await api(
+      `/api/installations/${currentInstallation.installationId}/aggregation-units`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          region,
+          registeredResource,
+          connectingDomain,
+          codingScheme: "A01",
+        }),
+      },
+    );
+
+    await loadAggregationUnits(currentInstallation.installationId);
+    alert("Установку додано");
+  } catch (error) {
+    alert(error.message || "Помилка додавання установки");
+  }
+};
+
+saveAggregatorBusinessTypesBtn.onclick = async () => {
+  if (!currentInstallation) return;
+
+  const businessTypes = [
+    ...aggregatorBusinessTypesContainer.querySelectorAll(
+      "input[data-business-type]",
+    ),
+  ].map((input) => ({
+    businessType: input.dataset.businessType,
+    enabled: input.checked,
+  }));
+
+  await api(
+    `/api/installations/${currentInstallation.installationId}/business-types`,
+    {
+      method: "POST",
+      body: JSON.stringify({ businessTypes }),
+    },
+  );
+
+  alert("BusinessType збережено");
+};
 
 /* ================= SERIES ================= */
 
@@ -283,6 +619,79 @@ if (importXmlFile) {
       receiverMRIDInput.value = imported.receiverMRID || "10X1001C--00001X";
       receiverCodingSchemeInput.value = imported.receiverCodingScheme || "A01";
       receiverRoleInput.value = imported.receiverRole || "A04";
+
+      if (matched.installationType === "aggregator") {
+        if (!imported.aggregationUnits?.length) {
+          throw new Error(
+            "У XML не знайдено часових рядів з registeredResource.mRID та connecting_Domain.mRID. Перевірте структуру файлу.",
+          );
+        }
+
+        const existingUnits = await api(
+          `/api/installations/${matched.installationId}/aggregation-units`,
+        );
+        importedAggregatorSeries = {};
+        const unmatched = [];
+
+        for (const xmlUnit of imported.aggregationUnits) {
+          const existing = existingUnits.find(
+            (unit) =>
+              String(unit.registeredResource).trim() ===
+                String(xmlUnit.registeredResource).trim() &&
+              String(unit.connectingDomain).trim() ===
+                String(xmlUnit.connectingDomain).trim(),
+          );
+
+          if (!existing) {
+            unmatched.push(
+              `${xmlUnit.registeredResource} / ${xmlUnit.connectingDomain}`,
+            );
+            continue;
+          }
+
+          importedAggregatorSeries[String(existing.id)] = xmlUnit.series;
+        }
+
+        if (!Object.keys(importedAggregatorSeries).length) {
+          throw new Error(
+            "Не вдалося зіставити жодну одиницю агрегації з XML. Перевір registeredResource та connectingDomain у налаштуваннях агрегатора.",
+          );
+        }
+
+        // Вмикаємо в налаштуваннях агрегатора всі типи, які присутні у файлі.
+        const importedTypes = new Set();
+        Object.values(importedAggregatorSeries).forEach((unitSeries) => {
+          Object.values(unitSeries).forEach((item) =>
+            importedTypes.add(item.businessType),
+          );
+        });
+        aggregatorBusinessTypesContainer
+          .querySelectorAll("input[data-business-type]")
+          .forEach((input) => {
+            input.checked = importedTypes.has(input.dataset.businessType);
+          });
+
+        // Відкриваємо першу зіставлену одиницю — її значення вже підставлені.
+        const firstUnitId = Number(Object.keys(importedAggregatorSeries)[0]);
+        await openAggregationUnit(firstUnitId);
+
+        const matchedCount = Object.keys(importedAggregatorSeries).length;
+        const warning = unmatched.length
+          ? `\nНе зіставлено одиниць: ${unmatched.length}. Перевірте їхні Resource/Domain.`
+          : "";
+
+        alert(
+          `XML завантажено для редагування агрегатора.\n` +
+            `Агрегатор: ${matched.name}\n` +
+            `Дата: ${imported.documentDate}\n` +
+            `Одиниць зчитано: ${matchedCount}\n` +
+            `Часових рядів: ${imported.seriesCount}${warning}\n\n` +
+            `Дані ще не збережені в базі. Відкрийте потрібні одиниці та натисніть «Зберегти установку».`,
+        );
+        return;
+      }
+
+      importedAggregatorSeries = {};
 
       // Не губимо бізнес-типи, навіть якщо їх ще немає у стандартному переліку.
       const importedSeries = { ...imported.series };

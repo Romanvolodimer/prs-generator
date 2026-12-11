@@ -50,6 +50,7 @@
     const start = text(interval, "start");
 
     const series = {};
+    const aggregationUnits = new Map();
     const nodes = Array.from(
       root.getElementsByTagNameNS("*", "PlannedResource_TimeSeries"),
     );
@@ -107,12 +108,38 @@
       const seriesKey =
         businessType === "A61" ? `A61_${flowDirection}` : businessType;
 
-      series[seriesKey] = {
+      const registeredResourceNode = child(node, "registeredResource.mRID");
+      const connectingDomainNode = child(node, "connecting_Domain.mRID");
+      const registeredResource = text(node, "registeredResource.mRID");
+      const connectingDomain = text(node, "connecting_Domain.mRID");
+
+      const parsedSeries = {
         enabled: true,
         hours,
         businessType,
         flowDirection,
       };
+
+      // В агрегаторському XML часові ряди належать конкретній одиниці
+      // агрегації, яку визначаємо за парою Resource + Domain.
+      if (registeredResource && connectingDomain) {
+        const unitKey = `${registeredResource.trim()}|${connectingDomain.trim()}`;
+        if (!aggregationUnits.has(unitKey)) {
+          aggregationUnits.set(unitKey, {
+            registeredResource: registeredResource.trim(),
+            registeredResourceCodingScheme:
+              registeredResourceNode?.getAttribute("codingScheme") || "A01",
+            connectingDomain: connectingDomain.trim(),
+            connectingDomainCodingScheme:
+              connectingDomainNode?.getAttribute("codingScheme") || "A01",
+            series: {},
+          });
+        }
+        aggregationUnits.get(unitKey).series[seriesKey] = parsedSeries;
+      } else {
+        // Сумісність зі старими XML звичайних установок.
+        series[seriesKey] = parsedSeries;
+      }
     }
 
     const dateMatch = (end || start).match(/^\d{4}-\d{2}-\d{2}/);
@@ -127,6 +154,7 @@
       processType: text(root, "process.processType"),
       documentDate: dateMatch ? dateMatch[0] : "",
       series,
+      aggregationUnits: Array.from(aggregationUnits.values()),
       senderRole: text(root, "sender_MarketParticipant.marketRole.type"),
       receiverMRID: text(root, "receiver_MarketParticipant.mRID"),
       receiverCodingScheme:

@@ -61,6 +61,7 @@ function generateTimeSeries({
   hours,
   installationCode,
   registeredResource,
+  connectingDomain = "10Y1001C--000182",
 }) {
   const flowDirectionXML = FLOW_DIRECTION_TYPES.includes(businessType)
     ? `
@@ -73,7 +74,7 @@ function generateTimeSeries({
                 <businessType>${businessType}</businessType>
 ${flowDirectionXML}
                 <product>8716867000016</product>
-                <connecting_Domain.mRID codingScheme="A01">10Y1001C--000182</connecting_Domain.mRID>
+                <connecting_Domain.mRID codingScheme="A01">${xmlEscape(connectingDomain)}</connecting_Domain.mRID>
                 <registeredResource.mRID codingScheme="A01">${registeredResource}</registeredResource.mRID>
                 <resourceProvider_MarketParticipant.mRID
                 codingScheme="A01">${installationCode}</resourceProvider_MarketParticipant.mRID>
@@ -85,6 +86,36 @@ ${timeIntervalXML}
 ${generatePoints(hours)}
                 </Series_Period>
             </PlannedResource_TimeSeries>`;
+}
+
+function generateAggregatorTimeSeries(units, timeIntervalXML, aggregatorMRID) {
+  let xml = "";
+  let counter = 1;
+
+  for (const unit of units) {
+    for (const [seriesKey, s] of Object.entries(unit.series || {})) {
+      if (!s.enabled) continue;
+
+      const businessType =
+        s.businessType || (seriesKey.startsWith("A61_") ? "A61" : seriesKey);
+
+      const flowDirection =
+        s.flowDirection || (seriesKey === "A61_A02" ? "A02" : "A01");
+
+      xml += generateTimeSeries({
+        index: counter++,
+        businessType,
+        flowDirection,
+        timeIntervalXML,
+        hours: s.hours,
+        installationCode: aggregatorMRID,
+        registeredResource: unit.registeredResource,
+        connectingDomain: unit.connectingDomain,
+      });
+    }
+  }
+
+  return xml;
 }
 
 /* ===================== DOCUMENT ===================== */
@@ -124,31 +155,41 @@ export function generateXML(data) {
 
   /* ===== TIME SERIES ===== */
   /* ===== TIME SERIES ===== */
+  /* ===== TIME SERIES ===== */
+
   let seriesXML = "";
-  let counter = 1;
 
-  for (const [seriesKey, s] of Object.entries(series || {})) {
-    if (!s.enabled) continue;
-
-    const businessType =
-      s.businessType || (seriesKey.startsWith("A61_") ? "A61" : seriesKey);
-
-    const flowDirection =
-      s.flowDirection || (seriesKey === "A61_A02" ? "A02" : "A01");
-
-    seriesXML += generateTimeSeries({
-      index: counter,
-      businessType,
-      flowDirection,
+  if (Array.isArray(data.aggregationUnits)) {
+    seriesXML = generateAggregatorTimeSeries(
+      data.aggregationUnits,
       timeIntervalXML,
-      hours: s.hours,
-      installationCode: mRID,
-      registeredResource: data.registeredResource,
-    });
+      mRID,
+    );
+  } else {
+    let counter = 1;
 
-    counter++;
+    for (const [seriesKey, s] of Object.entries(series || {})) {
+      if (!s.enabled) continue;
+
+      const businessType =
+        s.businessType || (seriesKey.startsWith("A61_") ? "A61" : seriesKey);
+
+      const flowDirection =
+        s.flowDirection || (seriesKey === "A61_A02" ? "A02" : "A01");
+
+      seriesXML += generateTimeSeries({
+        index: counter,
+        businessType,
+        flowDirection,
+        timeIntervalXML,
+        hours: s.hours,
+        installationCode: mRID,
+        registeredResource: data.registeredResource,
+      });
+
+      counter++;
+    }
   }
-
   /* ===== FINAL XML ===== */
   return `<?xml version="1.0" encoding="utf-8"?>
 

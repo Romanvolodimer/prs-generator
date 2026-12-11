@@ -99,9 +99,51 @@
 
         <hr />
 
-        <h3>Business Types</h3>
+        <h3 id="clientBusinessTypesTitle">Business Types</h3>
 
         <div id="seriesContainer"></div>
+
+        <!-- Налаштування агрегатора -->
+        <div id="aggregatorContainer" class="hidden">
+
+            <h3>Спільні Business Types</h3>
+            <div id="aggregatorBusinessTypes"></div>
+
+            <button id="saveAggregatorBusinessTypesBtn">
+                💾 Зберегти Business Types
+            </button>
+
+            <hr>
+
+            <h3>Установки агрегації</h3>
+            <div id="aggregationUnitsContainer"></div>
+            <div id="aggregationUnitEditor" class="hidden">
+                <h3 id="aggregationUnitEditorTitle">Редагування установки</h3>
+
+                <label>Назва</label>
+                <input id="unitName">
+
+                <label>Область</label>
+                <input id="unitRegion">
+
+                <label>Registered Resource</label>
+                <input id="unitRegisteredResource">
+
+                <label>Connecting Domain</label>
+                <input id="unitConnectingDomain">
+
+                <h3>Часові ряди</h3>
+                <div id="unitSeriesContainer"></div>
+
+                <button id="saveAggregationUnitBtn">Зберегти установку</button>
+                <button id="cancelAggregationUnitBtn">Скасувати</button>
+            </div>
+
+            <button id="addAggregationUnitBtn">
+                ➕ Додати установку агрегації
+            </button>
+
+        </div>
 
         <hr />
 
